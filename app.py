@@ -1,9 +1,12 @@
-
 import streamlit as st
 import pandas as pd
 
 from core.profitability import SaleInputs, analyze_sale
 
+
+# --------------------------------------------------
+# CONFIGURACIÓN
+# --------------------------------------------------
 
 st.set_page_config(
     page_title="Margen Claro",
@@ -15,9 +18,15 @@ st.title("Margen Claro")
 st.caption("Analizá tus ventas. Conocé tu rentabilidad real.")
 
 st.markdown(
-    "Calculá cuánto ganás realmente por cada venta y "
-    "descubrí qué precio necesitás para alcanzar tu margen objetivo."
+    """
+    Calculá cuánto ganás realmente por cada venta y descubrí
+    qué precio necesitás para alcanzar tu margen objetivo.
+    """
 )
+
+# --------------------------------------------------
+# DATOS DE LA VENTA
+# --------------------------------------------------
 
 st.sidebar.header("Datos de la venta")
 
@@ -36,10 +45,11 @@ with st.sidebar:
         step=500.0
     )
 
-    st.subheader("Costos porcentuales")
+    st.divider()
+    st.subheader("Costos y descuentos")
 
     platform_fee_pct = st.number_input(
-        "Comisión de la plataforma (%)",
+        "Comisión de plataforma (%)",
         min_value=0.0,
         max_value=100.0,
         value=15.0,
@@ -47,7 +57,7 @@ with st.sidebar:
     )
 
     payment_fee_pct = st.number_input(
-        "Costo de cobro (%)",
+        "Cargo por pago (%)",
         min_value=0.0,
         max_value=100.0,
         value=0.0,
@@ -61,8 +71,6 @@ with st.sidebar:
         value=0.0,
         step=0.5
     )
-
-    st.subheader("Otros costos")
 
     shipping_cost = st.number_input(
         "Costo de envío ($)",
@@ -79,11 +87,13 @@ with st.sidebar:
     )
 
     other_costs = st.number_input(
-        "Otros gastos ($)",
+        "Otros costos ($)",
         min_value=0.0,
         value=0.0,
         step=100.0
     )
+
+    st.divider()
 
     target_margin_pct = st.number_input(
         "Margen objetivo (%)",
@@ -93,6 +103,12 @@ with st.sidebar:
         step=1.0
     )
 
+
+# --------------------------------------------------
+# CÁLCULO DE RENTABILIDAD
+# --------------------------------------------------
+
+st.header("Resultado del análisis")
 
 try:
     data = SaleInputs(
@@ -111,8 +127,7 @@ try:
         target_margin_pct=target_margin_pct
     )
 
-    st.divider()
-    st.subheader("Resultado del análisis")
+    # Indicadores principales
 
     col1, col2, col3 = st.columns(3)
 
@@ -131,35 +146,92 @@ try:
         f"$ {result['total_costs']:,.2f}"
     )
 
-    if result["net_profit"] < 0:
-        st.error("Esta venta genera una pérdida.")
-    elif result["margin_pct"] < target_margin_pct:
-        st.warning("La venta es rentable, pero no alcanza tu margen objetivo.")
-    else:
-        st.success("La venta alcanza tu margen objetivo.")
+    st.divider()
 
-    st.subheader("Análisis de costos")
+    # Diagnóstico
+
+    st.subheader("Diagnóstico")
+
+    if result["net_profit"] < 0:
+        st.error(
+            "Esta venta genera pérdidas. "
+            "Necesitás revisar el precio o reducir los costos."
+        )
+
+    elif result["margin_pct"] < target_margin_pct:
+        st.warning(
+            "La venta es rentable, pero no alcanza "
+            "el margen objetivo que estableciste."
+        )
+
+    else:
+        st.success(
+            "La venta alcanza o supera tu margen objetivo."
+        )
+
+    # Precios recomendados
+
+    st.subheader("Análisis de precios")
+
+    col4, col5 = st.columns(2)
+
+    col4.metric(
+        "Precio de equilibrio",
+        f"$ {result['break_even_price']:,.2f}"
+    )
+
+    if result["suggested_price"] is not None:
+        col5.metric(
+            "Precio sugerido",
+            f"$ {result['suggested_price']:,.2f}"
+        )
+    else:
+        col5.metric(
+            "Precio sugerido",
+            "No disponible"
+        )
+
+    st.caption(
+        "El precio de equilibrio cubre los costos. "
+        "El precio sugerido busca alcanzar el margen objetivo."
+    )
+
+    st.divider()
+
+    # Desglose de costos
+
+    st.subheader("Desglose de la operación")
 
     detail = pd.DataFrame({
         "Concepto": [
+            "Precio de venta",
             "Costo del producto",
             "Comisión de plataforma",
-            "Costo de cobro",
+            "Cargo por pago",
             "Impuestos",
             "Envío",
             "Embalaje",
-            "Otros gastos"
+            "Otros costos",
+            "Costos totales",
+            "Ganancia neta"
         ],
         "Importe": [
+            result["sale_price"],
             result["product_cost"],
             result["platform_fee"],
             result["payment_fee"],
             result["taxes"],
             result["shipping_cost"],
             result["packaging_cost"],
-            result["other_costs"]
+            result["other_costs"],
+            result["total_costs"],
+            result["net_profit"]
         ]
     })
+
+    detail["Importe"] = detail["Importe"].map(
+        lambda value: f"$ {value:,.2f}"
+    )
 
     st.dataframe(
         detail,
@@ -167,28 +239,10 @@ try:
         use_container_width=True
     )
 
-    st.divider()
-    st.subheader("Estrategia de precios")
-
-    col1, col2 = st.columns(2)
-
-    col1.metric(
-        "Precio de equilibrio",
-        f"$ {result['break_even_price']:,.2f}"
-    )
-
-    if result["suggested_price"] is not None:
-        col2.metric(
-            "Precio sugerido",
-            f"$ {result['suggested_price']:,.2f}"
-        )
-    else:
-        col2.metric("Precio sugerido", "No disponible")
-
     st.caption(
-        "Los resultados son estimaciones según los datos ingresados. "
-        "La integración con Mercado Libre se incorporará más adelante."
+        "Los resultados dependen de los datos ingresados. "
+        "Los cargos e impuestos deben verificarse con los valores reales."
     )
 
-except ValueError as error:
-    st.error(str(error))
+except (ValueError, ZeroDivisionError) as error:
+    st.error(f"No se pudo realizar el cálculo: {error}")
