@@ -1,16 +1,15 @@
 
-import io
-
-import pandas as pd
 import streamlit as st
+import pandas as pd
+from io import BytesIO
 
 from core.profitability import SaleInputs, analyze_sale
 from core.catalog import analyze_catalog, catalog_summary
 
 
-# ==================================================
-# CONFIGURACIÓN GENERAL
-# ==================================================
+# --------------------------------------------------
+# CONFIGURACIÓN
+# --------------------------------------------------
 
 st.set_page_config(
     page_title="Margen Claro",
@@ -19,42 +18,83 @@ st.set_page_config(
 )
 
 st.title("📊 Margen Claro")
-st.caption("Tu asesor comercial para vender con rentabilidad.")
+st.caption("Analizá tus ventas. Conocé tu rentabilidad real.")
 
 st.markdown(
     """
-    Analizá tus ventas, entendé tus costos y tomá mejores
-    decisiones comerciales. Detectá qué productos conviene
-    impulsar, cuáles necesitan ajustes y dónde estás perdiendo margen.
+    Tu herramienta para conocer la rentabilidad de cada venta
+    y analizar todo tu catálogo de productos.
     """
 )
 
 
-# ==================================================
-# PESTAÑAS PRINCIPALES
-# ==================================================
+# --------------------------------------------------
+# FUNCIONES AUXILIARES
+# --------------------------------------------------
 
-tab_individual, tab_catalogo = st.tabs([
-    "🧮 Rentabilidad por venta",
-    "📦 Asesor comercial de catálogo"
+def format_money(value):
+    return f"$ {value:,.2f}"
+
+
+def read_catalog(uploaded_file):
+    """Lee archivos Excel o CSV."""
+
+    file_name = uploaded_file.name.lower()
+
+    if file_name.endswith(".csv"):
+        try:
+            return pd.read_csv(uploaded_file, sep=None, engine="python")
+        except UnicodeDecodeError:
+            uploaded_file.seek(0)
+            return pd.read_csv(
+                uploaded_file,
+                sep=None,
+                engine="python",
+                encoding="latin-1"
+            )
+
+    return pd.read_excel(uploaded_file)
+
+
+def excel_report(dataframe):
+    """Genera un Excel descargable."""
+
+    output = BytesIO()
+
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        dataframe.to_excel(
+            writer,
+            index=False,
+            sheet_name="Rentabilidad"
+        )
+
+    output.seek(0)
+    return output.getvalue()
+
+
+# --------------------------------------------------
+# NAVEGACIÓN
+# --------------------------------------------------
+
+tab_sale, tab_catalog = st.tabs([
+    "🧮 Venta individual",
+    "📦 Análisis de catálogo"
 ])
 
 
 # ==================================================
-# 1. CALCULADORA INDIVIDUAL
+# MÓDULO 1: VENTA INDIVIDUAL
 # ==================================================
 
-with tab_individual:
+with tab_sale:
 
-    st.header("Análisis de una venta")
+    st.header("Calculadora de rentabilidad")
     st.write(
-        "Calculá cuánto ganás realmente por cada operación "
-        "y qué precio necesitás para alcanzar tu objetivo."
+        "Calculá cuánto ganás realmente por cada operación."
     )
 
-    st.sidebar.header("Datos de la venta")
-
     with st.sidebar:
+        st.header("Datos de la venta")
 
         sale_price = st.number_input(
             "Precio de venta ($)",
@@ -151,32 +191,32 @@ with tab_individual:
 
         col1.metric(
             "Ganancia neta",
-            f"$ {result['net_profit']:,.2f}"
+            format_money(result["net_profit"])
         )
 
         col2.metric(
             "Margen real",
-            f"{result['margin_pct']:.2f}%"
+            f'{result["margin_pct"]:.2f}%'
         )
 
         col3.metric(
             "Costos totales",
-            f"$ {result['total_costs']:,.2f}"
+            format_money(result["total_costs"])
         )
 
         st.divider()
-        st.subheader("Diagnóstico comercial")
+        st.subheader("Diagnóstico")
 
         if result["net_profit"] < 0:
             st.error(
                 "Esta venta genera pérdidas. "
-                "Revisá el precio o buscá reducir los costos."
+                "Revisá el precio o reducí los costos."
             )
 
         elif result["margin_pct"] < target_margin_pct:
             st.warning(
                 "La venta es rentable, pero no alcanza "
-                "el margen objetivo establecido."
+                "el margen objetivo."
             )
 
         else:
@@ -190,13 +230,13 @@ with tab_individual:
 
         col4.metric(
             "Precio de equilibrio",
-            f"$ {result['break_even_price']:,.2f}"
+            format_money(result["break_even_price"])
         )
 
         if result["suggested_price"] is not None:
             col5.metric(
                 "Precio sugerido",
-                f"$ {result['suggested_price']:,.2f}"
+                format_money(result["suggested_price"])
             )
         else:
             col5.metric(
@@ -239,9 +279,7 @@ with tab_individual:
             ]
         })
 
-        detail["Importe"] = detail["Importe"].map(
-            lambda value: f"$ {value:,.2f}"
-        )
+        detail["Importe"] = detail["Importe"].map(format_money)
 
         st.dataframe(
             detail,
@@ -252,355 +290,270 @@ with tab_individual:
     except (ValueError, ZeroDivisionError) as error:
         st.error(f"No se pudo realizar el cálculo: {error}")
 
-
-# ==================================================
-# 2. ASESOR COMERCIAL DE CATÁLOGO
-# ==================================================
-
-with tab_catalogo:
-
-    st.header("Asesor comercial")
-    st.write(
-        "Analizá todos tus productos en conjunto. "
-        "Detectá oportunidades, márgenes bajos y productos "
-        "que pueden estar generando pérdidas."
+    st.caption(
+        "Los resultados son estimaciones según los datos ingresados. "
+        "Verificá los cargos e impuestos aplicables a cada operación."
     )
 
-    st.info(
-        "Podés cargar un archivo Excel o CSV. "
-        "El análisis utiliza los costos y porcentajes que configures."
+
+# ==================================================
+# MÓDULO 2: ANÁLISIS MASIVO DE CATÁLOGO
+# ==================================================
+
+with tab_catalog:
+
+    st.header("Análisis masivo de catálogo")
+
+    st.write(
+        """
+        Subí tu listado de productos y obtené un diagnóstico
+        de rentabilidad de todo tu catálogo en una sola operación.
+        """
     )
 
     uploaded_file = st.file_uploader(
         "Cargá tu catálogo de productos",
-        type=["xlsx", "csv"],
-        key="catalog_upload"
+        type=["xlsx", "xls", "csv"],
+        help="El archivo debe incluir producto, precio de venta y costo."
     )
 
     if uploaded_file is not None:
 
         try:
+            df = read_catalog(uploaded_file)
 
-            if uploaded_file.name.lower().endswith(".csv"):
-                catalog_df = pd.read_csv(uploaded_file)
-            else:
-                catalog_df = pd.read_excel(uploaded_file)
-
-            if catalog_df.empty:
-                st.warning("El archivo no contiene productos.")
+            if df.empty:
+                st.error("El archivo no contiene productos.")
 
             else:
-
                 st.success(
-                    f"Archivo cargado correctamente: "
-                    f"{len(catalog_df)} filas."
+                    f"Archivo cargado correctamente: {len(df)} filas."
                 )
 
-                columns = catalog_df.columns.tolist()
+                st.subheader("Vista previa del archivo")
 
-                st.subheader("1. Identificar columnas")
-
-                col1, col2, col3 = st.columns(3)
-
-                product_col = col1.selectbox(
-                    "Nombre del producto",
-                    columns,
-                    key="product_column"
-                )
-
-                price_col = col2.selectbox(
-                    "Precio de venta",
-                    columns,
-                    index=min(1, len(columns) - 1),
-                    key="price_column"
-                )
-
-                cost_col = col3.selectbox(
-                    "Costo del producto",
-                    columns,
-                    index=min(2, len(columns) - 1),
-                    key="cost_column"
-                )
-
-                st.subheader("2. Configurar costos comerciales")
-
-                st.caption(
-                    "Estos valores son configurables. "
-                    "No representan tarifas universales de Mercado Libre."
-                )
-
-                c1, c2, c3 = st.columns(3)
-
-                commission_pct = c1.number_input(
-                    "Comisión estimada (%)",
-                    min_value=0.0,
-                    max_value=99.0,
-                    value=15.0,
-                    step=0.5,
-                    key="catalog_commission"
-                )
-
-                tax_pct = c2.number_input(
-                    "Impuestos estimados (%)",
-                    min_value=0.0,
-                    max_value=99.0,
-                    value=0.0,
-                    step=0.5,
-                    key="catalog_tax"
-                )
-
-                ad_spend_pct = c3.number_input(
-                    "Publicidad sobre ventas (%)",
-                    min_value=0.0,
-                    max_value=99.0,
-                    value=0.0,
-                    step=0.5,
-                    key="catalog_ads"
-                )
-
-                c4, c5, c6 = st.columns(3)
-
-                shipping_cost = c4.number_input(
-                    "Envío por unidad ($)",
-                    min_value=0.0,
-                    value=0.0,
-                    step=100.0,
-                    key="catalog_shipping"
-                )
-
-                other_costs = c5.number_input(
-                    "Otros costos por unidad ($)",
-                    min_value=0.0,
-                    value=0.0,
-                    step=100.0,
-                    key="catalog_other"
-                )
-
-                target_margin_pct = c6.number_input(
-                    "Margen objetivo (%)",
-                    min_value=0.0,
-                    max_value=99.0,
-                    value=20.0,
-                    step=1.0,
-                    key="catalog_margin"
-                )
-
-                st.caption(
-                    "La publicidad se estima como porcentaje del precio "
-                    "de venta. Todavía no estamos leyendo campañas ni "
-                    "resultados reales de Mercado Ads."
-                )
-
-                analyze_button = st.button(
-                    "Analizar mi catálogo",
-                    type="primary",
+                st.dataframe(
+                    df.head(10),
+                    hide_index=True,
                     use_container_width=True
                 )
 
-                if analyze_button:
+                columns = list(df.columns)
+
+                st.divider()
+                st.subheader("Configuración de columnas")
+
+                col1, col2, col3 = st.columns(3)
+
+                with col1:
+                    product_col = st.selectbox(
+                        "Columna de producto",
+                        columns,
+                        index=0
+                    )
+
+                with col2:
+                    price_col = st.selectbox(
+                        "Columna de precio de venta",
+                        columns,
+                        index=min(1, len(columns) - 1)
+                    )
+
+                with col3:
+                    cost_col = st.selectbox(
+                        "Columna de costo del producto",
+                        columns,
+                        index=min(2, len(columns) - 1)
+                    )
+
+                st.divider()
+                st.subheader("Costos y parámetros")
+
+                col4, col5, col6 = st.columns(3)
+
+                with col4:
+                    commission_pct = st.number_input(
+                        "Comisión de plataforma (%)",
+                        min_value=0.0,
+                        max_value=99.0,
+                        value=15.0,
+                        step=0.5,
+                        key="catalog_commission"
+                    )
+
+                    tax_pct = st.number_input(
+                        "Impuestos (%)",
+                        min_value=0.0,
+                        max_value=99.0,
+                        value=0.0,
+                        step=0.5,
+                        key="catalog_tax"
+                    )
+
+                with col5:
+                    shipping = st.number_input(
+                        "Envío por producto ($)",
+                        min_value=0.0,
+                        value=0.0,
+                        step=100.0,
+                        key="catalog_shipping"
+                    )
+
+                    other = st.number_input(
+                        "Otros costos por producto ($)",
+                        min_value=0.0,
+                        value=0.0,
+                        step=100.0,
+                        key="catalog_other"
+                    )
+
+                with col6:
+                    ad_spend_pct = st.number_input(
+                        "Publicidad (%)",
+                        min_value=0.0,
+                        max_value=99.0,
+                        value=0.0,
+                        step=0.5,
+                        key="catalog_ads"
+                    )
+
+                    target_margin = st.number_input(
+                        "Margen objetivo (%)",
+                        min_value=0.0,
+                        max_value=99.0,
+                        value=20.0,
+                        step=1.0,
+                        key="catalog_margin"
+                    )
+
+                st.divider()
+
+                if st.button(
+                    "Analizar catálogo",
+                    type="primary",
+                    use_container_width=True
+                ):
 
                     try:
-
-                        result = analyze_catalog(
-                            catalog_df,
+                        result_df = analyze_catalog(
+                            df=df,
                             product_col=product_col,
                             price_col=price_col,
                             cost_col=cost_col,
                             commission_pct=commission_pct,
                             tax_pct=tax_pct,
-                            shipping_cost=shipping_cost,
-                            other_costs=other_costs,
+                            shipping_cost=shipping,
+                            other_costs=other,
                             ad_spend_pct=ad_spend_pct,
-                            target_margin_pct=target_margin_pct
+                            target_margin_pct=target_margin
                         )
 
-                        st.session_state["catalog_result"] = result
-                        st.session_state["catalog_filename"] = uploaded_file.name
+                        summary = catalog_summary(result_df)
 
-                    except ValueError as error:
-                        st.error(str(error))
+                        st.session_state["catalog_result"] = result_df
+                        st.session_state["catalog_summary"] = summary
 
-                # ------------------------------------------
-                # RESULTADOS
-                # ------------------------------------------
+                    except (ValueError, TypeError, KeyError) as error:
+                        st.error(
+                            f"No se pudo analizar el catálogo: {error}"
+                        )
+
+                # Mostrar resultados guardados durante la sesión
 
                 if "catalog_result" in st.session_state:
 
-                    result = st.session_state["catalog_result"]
-                    summary = catalog_summary(result)
+                    result_df = st.session_state["catalog_result"]
+                    summary = st.session_state["catalog_summary"]
 
                     st.divider()
-                    st.header("3. Diagnóstico de tu catálogo")
+                    st.header("Resultados del catálogo")
 
-                    a, b, c, d = st.columns(4)
+                    m1, m2, m3, m4 = st.columns(4)
 
-                    a.metric(
+                    m1.metric(
                         "Productos analizados",
                         summary["productos"]
                     )
 
-                    b.metric(
-                        "Rentables",
-                        summary["rentables"]
+                    m2.metric(
+                        "Ganancia estimada total",
+                        format_money(summary["ganancia_total"])
                     )
 
-                    c.metric(
-                        "Necesitan revisión",
-                        summary["revisar"]
+                    m3.metric(
+                        "Margen promedio",
+                        f'{summary["margen_promedio"]:.2f}%'
                     )
 
-                    d.metric(
-                        "Con pérdidas",
+                    m4.metric(
+                        "Productos con pérdidas",
                         summary["perdida"]
                     )
 
-                    st.subheader("Rentabilidad estimada")
+                    st.subheader("Diagnóstico de productos")
 
-                    x, y = st.columns(2)
+                    d1, d2, d3 = st.columns(3)
 
-                    x.metric(
-                        "Suma de ganancias por unidad",
-                        f"$ {summary['ganancia_total']:,.2f}"
-                    )
-
-                    y.metric(
-                        "Margen promedio",
-                        f"{summary['margen_promedio']:.2f}%"
-                    )
-
-                    st.caption(
-                        "La suma de ganancias corresponde a una unidad "
-                        "de cada producto analizado, no a las ventas "
-                        "totales del negocio."
-                    )
-
-                    # --------------------------------------
-                    # DISTRIBUCIÓN DE DIAGNÓSTICOS
-                    # --------------------------------------
-
-                    st.subheader("Estado de los productos")
-
-                    diagnosis_data = pd.DataFrame({
-                        "Estado": [
-                            "Rentables",
-                            "Revisar",
-                            "Pérdida"
-                        ],
-                        "Cantidad": [
-                            summary["rentables"],
-                            summary["revisar"],
-                            summary["perdida"]
-                        ]
-                    })
-
-                    st.bar_chart(
-                        diagnosis_data.set_index("Estado")
-                    )
-
-                    # --------------------------------------
-                    # RECOMENDACIONES COMERCIALES
-                    # --------------------------------------
+                    d1.metric("Rentables", summary["rentables"])
+                    d2.metric("Para revisar", summary["revisar"])
+                    d3.metric("Con pérdidas", summary["perdida"])
 
                     st.divider()
-                    st.subheader("4. Recomendaciones del asesor")
 
-                    if summary["perdida"] > 0:
-
-                        st.error(
-                            f"Hay {summary['perdida']} productos "
-                            "que generan pérdidas con los valores "
-                            "configurados. Revisá sus precios y costos "
-                            "antes de seguir impulsándolos."
-                        )
-
-                    if summary["revisar"] > 0:
-
-                        st.warning(
-                            f"Hay {summary['revisar']} productos que "
-                            "no alcanzan tu margen objetivo. "
-                            "Evaluá ajustar precios o reducir costos."
-                        )
-
-                    if summary["rentables"] > 0:
-
-                        st.success(
-                            f"Tenés {summary['rentables']} productos "
-                            "que alcanzan el margen objetivo. "
-                            "Podés considerarlos para priorizar "
-                            "tu estrategia comercial."
-                        )
-
-                    if ad_spend_pct > 0:
-
-                        st.info(
-                            f"Estás contemplando un {ad_spend_pct:.2f}% "
-                            "de publicidad sobre cada venta. "
-                            "Compará este costo estimado con el gasto "
-                            "real de tus campañas para medir su impacto."
-                        )
-
-                    # --------------------------------------
-                    # TABLA DE RESULTADOS
-                    # --------------------------------------
-
-                    st.divider()
-                    st.subheader("5. Resultado por producto")
+                    st.subheader("Detalle por producto")
 
                     st.dataframe(
-                        result,
+                        result_df,
+                        hide_index=True,
                         use_container_width=True,
-                        hide_index=True
+                        column_config={
+                            "Margen (%)": st.column_config.NumberColumn(
+                                format="%.2f%%"
+                            ),
+                            "Ganancia neta": st.column_config.NumberColumn(
+                                format="$ %.2f"
+                            ),
+                            "Precio sugerido": st.column_config.NumberColumn(
+                                format="$ %.2f"
+                            )
+                        }
                     )
 
-                    # --------------------------------------
-                    # DESCARGA DEL INFORME
-                    # --------------------------------------
+                    st.divider()
+                    st.subheader("Descargar informe")
 
-                    st.subheader("6. Descargar informe")
+                    try:
+                        report = excel_report(result_df)
 
-                    excel_buffer = io.BytesIO()
-
-                    with pd.ExcelWriter(
-                        excel_buffer,
-                        engine="openpyxl"
-                    ) as writer:
-
-                        result.to_excel(
-                            writer,
-                            index=False,
-                            sheet_name="Análisis de catálogo"
+                        st.download_button(
+                            label="📥 Descargar informe Excel",
+                            data=report,
+                            file_name="margen_claro_analisis.xlsx",
+                            mime=(
+                                "application/vnd.openxmlformats-officedocument."
+                                "spreadsheetml.sheet"
+                            ),
+                            use_container_width=True
                         )
 
-                        diagnosis_data.to_excel(
-                            writer,
-                            index=False,
-                            sheet_name="Resumen"
+                    except Exception as error:
+                        st.error(
+                            f"No se pudo generar el Excel: {error}"
                         )
-
-                    st.download_button(
-                        label="📥 Descargar informe Excel",
-                        data=excel_buffer.getvalue(),
-                        file_name="margen_claro_analisis.xlsx",
-                        mime=(
-                            "application/vnd.openxmlformats-officedocument."
-                            "spreadsheetml.sheet"
-                        ),
-                        use_container_width=True
-                    )
 
         except Exception as error:
             st.error(
-                f"No se pudo procesar el archivo: {error}"
+                f"No se pudo leer el archivo. Verificá el formato: {error}"
             )
 
 
-# ==================================================
+# --------------------------------------------------
 # PIE DE PÁGINA
-# ==================================================
+# --------------------------------------------------
 
 st.divider()
 
 st.caption(
-    "Margen Claro | Asesor comercial para vendedores online. "
-    "Los resultados son estimaciones basadas en los datos ingresados."
+    "Margen Claro | Herramienta de análisis de rentabilidad "
+    "para vendedores online."
 )
