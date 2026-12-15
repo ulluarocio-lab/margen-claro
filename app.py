@@ -43,7 +43,11 @@ def read_catalog(uploaded_file):
 
     if file_name.endswith(".csv"):
         try:
-            return pd.read_csv(uploaded_file, sep=None, engine="python")
+            return pd.read_csv(
+                uploaded_file,
+                sep=None,
+                engine="python"
+            )
         except UnicodeDecodeError:
             uploaded_file.seek(0)
             return pd.read_csv(
@@ -409,7 +413,7 @@ with tab_catalog:
 
                 with col6:
                     ad_spend_pct = st.number_input(
-                        "Publicidad (%)",
+                        "Publicidad estimada (%)",
                         min_value=0.0,
                         max_value=99.0,
                         value=0.0,
@@ -425,6 +429,11 @@ with tab_catalog:
                         step=1.0,
                         key="catalog_margin"
                     )
+
+                st.caption(
+                    "La publicidad se estima como porcentaje de la venta. "
+                    "No representa todavía datos reales de campañas de Mercado Ads."
+                )
 
                 st.divider()
 
@@ -458,8 +467,6 @@ with tab_catalog:
                             f"No se pudo analizar el catálogo: {error}"
                         )
 
-                # Mostrar resultados guardados durante la sesión
-
                 if "catalog_result" in st.session_state:
 
                     result_df = st.session_state["catalog_result"]
@@ -476,7 +483,7 @@ with tab_catalog:
                     )
 
                     m2.metric(
-                        "Ganancia estimada total",
+                        "Suma de ganancias por unidad",
                         format_money(summary["ganancia_total"])
                     )
 
@@ -490,6 +497,11 @@ with tab_catalog:
                         summary["perdida"]
                     )
 
+                    st.caption(
+                        "La suma de ganancias supone una unidad de cada producto; "
+                        "no representa ventas reales ni cantidades vendidas."
+                    )
+
                     st.subheader("Diagnóstico de productos")
 
                     d1, d2, d3 = st.columns(3)
@@ -499,7 +511,6 @@ with tab_catalog:
                     d3.metric("Con pérdidas", summary["perdida"])
 
                     st.divider()
-
                     st.subheader("Detalle por producto")
 
                     st.dataframe(
@@ -522,24 +533,18 @@ with tab_catalog:
                     st.divider()
                     st.subheader("Descargar informe")
 
-                    try:
-                        report = excel_report(result_df)
+                    report = excel_report(result_df)
 
-                        st.download_button(
-                            label="📥 Descargar informe Excel",
-                            data=report,
-                            file_name="margen_claro_analisis.xlsx",
-                            mime=(
-                                "application/vnd.openxmlformats-officedocument."
-                                "spreadsheetml.sheet"
-                            ),
-                            use_container_width=True
-                        )
-
-                    except Exception as error:
-                        st.error(
-                            f"No se pudo generar el Excel: {error}"
-                        )
+                    st.download_button(
+                        label="📥 Descargar informe Excel",
+                        data=report,
+                        file_name="margen_claro_analisis.xlsx",
+                        mime=(
+                            "application/vnd.openxmlformats-officedocument."
+                            "spreadsheetml.sheet"
+                        ),
+                        use_container_width=True
+                    )
 
         except Exception as error:
             st.error(
@@ -557,3 +562,4 @@ st.caption(
     "Margen Claro | Herramienta de análisis de rentabilidad "
     "para vendedores online."
 )
+
