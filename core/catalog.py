@@ -16,7 +16,7 @@ def analyze_catalog(
     ad_spend_pct=0.0,
     target_margin_pct=20.0,
 ):
-    """Calcula la rentabilidad estimada por producto."""
+    """Calcula la rentabilidad estimada de cada producto."""
 
     if df.empty:
         raise ValueError("El archivo no contiene productos.")
@@ -57,20 +57,14 @@ def analyze_catalog(
         raise ValueError("No hay productos con precio y costo válidos.")
 
     if (result[price_col] <= 0).any():
-        raise ValueError("Hay productos con precio igual o menor a cero.")
+        raise ValueError("Hay productos con precio de venta igual o menor a cero.")
 
     if (result[cost_col] < 0).any():
         raise ValueError("Hay costos de producto negativos.")
 
-    result["Comisión estimada"] = (
-        result[price_col] * commission_pct / 100
-    )
-    result["Impuestos estimados"] = (
-        result[price_col] * tax_pct / 100
-    )
-    result["Publicidad estimada"] = (
-        result[price_col] * ad_spend_pct / 100
-    )
+    result["Comisión estimada"] = result[price_col] * commission_pct / 100
+    result["Impuestos estimados"] = result[price_col] * tax_pct / 100
+    result["Publicidad estimada"] = result[price_col] * ad_spend_pct / 100
     result["Envío"] = float(shipping_cost)
     result["Otros costos"] = float(other_costs)
 
@@ -83,10 +77,7 @@ def analyze_catalog(
         + result["Otros costos"]
     )
 
-    result["Ganancia neta"] = (
-        result[price_col] - result["Costos totales"]
-    )
-
+    result["Ganancia neta"] = result[price_col] - result["Costos totales"]
     result["Margen (%)"] = (
         result["Ganancia neta"] / result[price_col] * 100
     )
@@ -130,13 +121,7 @@ def catalog_summary(result):
         "productos": len(result),
         "ganancia_total": result["Ganancia neta"].sum(),
         "margen_promedio": result["Margen (%)"].mean(),
-        "rentables": int(
-            (result["Diagnóstico"] == "RENTABLE").sum()
-        ),
-        "revisar": int(
-            (result["Diagnóstico"] == "REVISAR").sum()
-        ),
-        "perdida": int(
-            (result["Diagnóstico"] == "PÉRDIDA").sum()
-        ),
+        "rentables": int((result["Diagnóstico"] == "RENTABLE").sum()),
+        "revisar": int((result["Diagnóstico"] == "REVISAR").sum()),
+        "perdida": int((result["Diagnóstico"] == "PÉRDIDA").sum()),
     }
