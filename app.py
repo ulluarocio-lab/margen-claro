@@ -7,10 +7,6 @@ from core.profitability import SaleInputs, analyze_sale
 from core.catalog import analyze_catalog, catalog_summary
 
 
-# --------------------------------------------------
-# CONFIGURACIÓN
-# --------------------------------------------------
-
 st.set_page_config(
     page_title="Margen Claro",
     page_icon="📊",
@@ -21,51 +17,78 @@ st.title("📊 Margen Claro")
 st.caption("Analizá tus ventas. Conocé tu rentabilidad real.")
 
 st.markdown(
-    """
-    Tu herramienta para conocer la rentabilidad de cada venta
-    y analizar todo tu catálogo de productos.
-    """
+    "Tu herramienta para conocer la rentabilidad de cada venta "
+    "y analizar todo tu catálogo de productos."
 )
 
-
-# --------------------------------------------------
-# FUNCIONES AUXILIARES
-# --------------------------------------------------
 
 def format_money(value):
     return f"$ {value:,.2f}"
 
 
 def read_catalog(uploaded_file):
-    """Lee archivos Excel o CSV."""
+    """Lee la exportación de publicaciones de Mercado Libre."""
 
-    file_name = uploaded_file.name.lower()
+    uploaded_file.seek(0)
+    book = pd.ExcelFile(uploaded_file)
 
-    if file_name.endswith(".csv"):
-        try:
-            return pd.read_csv(
-                uploaded_file,
-                sep=None,
-                engine="python"
-            )
-        except UnicodeDecodeError:
-            uploaded_file.seek(0)
-            return pd.read_csv(
-                uploaded_file,
-                sep=None,
-                engine="python",
-                encoding="latin-1"
-            )
+    if "Publicaciones" not in book.sheet_names:
+        raise ValueError(
+            "No encuentro la hoja 'Publicaciones'. "
+            "Usá el Excel descargado desde Mercado Libre."
+        )
 
-    return pd.read_excel(uploaded_file)
+    raw = pd.read_excel(
+        uploaded_file,
+        sheet_name="Publicaciones",
+        header=3
+    )
+
+    required = ["SKU", "Título", "Precio", "Stock en tu depósito"]
+    missing = [column for column in required if column not in raw.columns]
+
+    if missing:
+        raise ValueError(
+            "No encuentro estas columnas: " + ", ".join(missing)
+        )
+
+    data = raw[required].copy()
+    data = data.dropna(subset=["SKU", "Título", "Precio"])
+
+    data["SKU"] = data["SKU"].astype(str).str.strip()
+    data = data[~data["SKU"].isin(["", "SKU", "nan"])]
+
+    data["Precio"] = pd.to_numeric(
+        data["Precio"], errors="coerce"
+    )
+
+    data["Stock"] = pd.to_numeric(
+        data["Stock en tu depósito"], errors="coerce"
+    ).fillna(0)
+
+    data = data.dropna(subset=["Precio"])
+
+    if data.empty:
+        raise ValueError(
+            "No encontré publicaciones con SKU y precio válidos."
+        )
+
+    data = data.rename(columns={"Título": "Producto"})
+
+    data["Costo"] = float("nan")
+
+    return data[
+        ["SKU", "Producto", "Precio", "Stock", "Costo"]
+    ]
 
 
 def excel_report(dataframe):
-    """Genera un Excel descargable."""
-
     output = BytesIO()
 
-    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+    with pd.ExcelWriter(
+        output,
+        engine="openpyxl"
+    ) as writer:
         dataframe.to_excel(
             writer,
             index=False,
@@ -76,10 +99,6 @@ def excel_report(dataframe):
     return output.getvalue()
 
 
-# --------------------------------------------------
-# NAVEGACIÓN
-# --------------------------------------------------
-
 tab_sale, tab_catalog = st.tabs([
     "🧮 Venta individual",
     "📦 Análisis de catálogo"
@@ -87,17 +106,15 @@ tab_sale, tab_catalog = st.tabs([
 
 
 # ==================================================
-# MÓDULO 1: VENTA INDIVIDUAL
+# VENTA INDIVIDUAL
 # ==================================================
 
 with tab_sale:
 
     st.header("Calculadora de rentabilidad")
-    st.write(
-        "Calculá cuánto ganás realmente por cada operación."
-    )
 
     with st.sidebar:
+
         st.header("Datos de la venta")
 
         sale_price = st.number_input(
@@ -175,6 +192,7 @@ with tab_sale:
     st.subheader("Resultado del análisis")
 
     try:
+
         data = SaleInputs(
             sale_price=sale_price,
             product_cost=product_cost,
@@ -243,15 +261,7 @@ with tab_sale:
                 format_money(result["suggested_price"])
             )
         else:
-            col5.metric(
-                "Precio sugerido",
-                "No disponible"
-            )
-
-        st.caption(
-            "El precio de equilibrio cubre los costos. "
-            "El precio sugerido busca alcanzar el margen objetivo."
-        )
+            col5.metric("Precio sugerido", "No disponible")
 
         st.divider()
         st.subheader("Desglose de la operación")
@@ -296,159 +306,183 @@ with tab_sale:
 
     st.caption(
         "Los resultados son estimaciones según los datos ingresados. "
-        "Verificá los cargos e impuestos aplicables a cada operación."
+        "Verificá los cargos e impuestos aplicables."
     )
 
 
 # ==================================================
-# MÓDULO 2: ANÁLISIS MASIVO DE CATÁLOGO
+# ANÁLISIS DE CATÁLOGO MERCADO LIBRE
 # ==================================================
 
 with tab_catalog:
 
-    st.header("Análisis masivo de catálogo")
+    st.header("Análisis de catálogo de Mercado Libre")
 
     st.write(
-        """
-        Subí tu listado de productos y obtené un diagnóstico
-        de rentabilidad de todo tu catálogo en una sola operación.
-        """
+        "Subí tu exportación de publicaciones. "
+        "Margen Claro reconocerá SKU, título, precio y stock."
     )
 
     uploaded_file = st.file_uploader(
-        "Cargá tu catálogo de productos",
-        type=["xlsx", "xls", "csv"],
-        help="El archivo debe incluir producto, precio de venta y costo."
+        "Cargá el Excel de publicaciones de Mercado Libre",
+        type=["xlsx"],
+        help="Usá la descarga de Publicaciones > Modificar desde Excel."
     )
 
     if uploaded_file is not None:
 
         try:
-            df = read_catalog(uploaded_file)
 
-            if df.empty:
-                st.error("El archivo no contiene productos.")
+            catalog_df = read_catalog(uploaded_file)
 
-            else:
-                st.success(
-                    f"Archivo cargado correctamente: {len(df)} filas."
-                )
+            st.success(
+                f"Se reconocieron {len(catalog_df)} publicaciones."
+            )
 
-                st.subheader("Vista previa del archivo")
+            st.info(
+                "Completá el costo de compra de cada producto. "
+                "El SKU permite identificar cada publicación."
+            )
 
-                st.dataframe(
-                    df.head(10),
-                    hide_index=True,
-                    use_container_width=True
-                )
+            edited_df = st.data_editor(
+                catalog_df,
+                hide_index=True,
+                use_container_width=True,
+                num_rows="fixed",
+                column_config={
 
-                columns = list(df.columns)
+                    "SKU": st.column_config.TextColumn(
+                        "SKU",
+                        disabled=True
+                    ),
 
-                st.divider()
-                st.subheader("Configuración de columnas")
+                    "Producto": st.column_config.TextColumn(
+                        "Producto",
+                        disabled=True,
+                        width="large"
+                    ),
 
-                col1, col2, col3 = st.columns(3)
+                    "Precio": st.column_config.NumberColumn(
+                        "Precio de venta ($)",
+                        disabled=True,
+                        format="$ %.2f"
+                    ),
 
-                with col1:
-                    product_col = st.selectbox(
-                        "Columna de producto",
-                        columns,
-                        index=0
-                    )
+                    "Stock": st.column_config.NumberColumn(
+                        "Stock",
+                        disabled=True,
+                        format="%.0f"
+                    ),
 
-                with col2:
-                    price_col = st.selectbox(
-                        "Columna de precio de venta",
-                        columns,
-                        index=min(1, len(columns) - 1)
-                    )
-
-                with col3:
-                    cost_col = st.selectbox(
-                        "Columna de costo del producto",
-                        columns,
-                        index=min(2, len(columns) - 1)
-                    )
-
-                st.divider()
-                st.subheader("Costos y parámetros")
-
-                col4, col5, col6 = st.columns(3)
-
-                with col4:
-                    commission_pct = st.number_input(
-                        "Comisión de plataforma (%)",
+                    "Costo": st.column_config.NumberColumn(
+                        "Costo de compra ($)",
                         min_value=0.0,
-                        max_value=99.0,
-                        value=15.0,
-                        step=0.5,
-                        key="catalog_commission"
-                    )
-
-                    tax_pct = st.number_input(
-                        "Impuestos (%)",
-                        min_value=0.0,
-                        max_value=99.0,
-                        value=0.0,
-                        step=0.5,
-                        key="catalog_tax"
-                    )
-
-                with col5:
-                    shipping = st.number_input(
-                        "Envío por producto ($)",
-                        min_value=0.0,
-                        value=0.0,
                         step=100.0,
-                        key="catalog_shipping"
-                    )
+                        format="$ %.2f",
+                        required=True
+                    ),
+                },
+                key="mercadolibre_catalog_editor"
+            )
 
-                    other = st.number_input(
-                        "Otros costos por producto ($)",
-                        min_value=0.0,
-                        value=0.0,
-                        step=100.0,
-                        key="catalog_other"
-                    )
+            missing_costs = edited_df["Costo"].isna().sum()
 
-                with col6:
-                    ad_spend_pct = st.number_input(
-                        "Publicidad estimada (%)",
-                        min_value=0.0,
-                        max_value=99.0,
-                        value=0.0,
-                        step=0.5,
-                        key="catalog_ads"
-                    )
-
-                    target_margin = st.number_input(
-                        "Margen objetivo (%)",
-                        min_value=0.0,
-                        max_value=99.0,
-                        value=20.0,
-                        step=1.0,
-                        key="catalog_margin"
-                    )
-
-                st.caption(
-                    "La publicidad se estima como porcentaje de la venta. "
-                    "No representa todavía datos reales de campañas de Mercado Ads."
+            if missing_costs:
+                st.warning(
+                    f"Falta completar el costo de {missing_costs} "
+                    "publicación(es)."
                 )
 
-                st.divider()
+            st.divider()
+            st.subheader("Costos y parámetros")
 
-                if st.button(
-                    "Analizar catálogo",
-                    type="primary",
-                    use_container_width=True
-                ):
+            col1, col2, col3 = st.columns(3)
+
+            with col1:
+
+                commission_pct = st.number_input(
+                    "Comisión de plataforma (%)",
+                    min_value=0.0,
+                    max_value=99.0,
+                    value=15.0,
+                    step=0.5,
+                    key="ml_catalog_commission"
+                )
+
+                tax_pct = st.number_input(
+                    "Impuestos (%)",
+                    min_value=0.0,
+                    max_value=99.0,
+                    value=0.0,
+                    step=0.5,
+                    key="ml_catalog_tax"
+                )
+
+            with col2:
+
+                shipping = st.number_input(
+                    "Envío por producto ($)",
+                    min_value=0.0,
+                    value=0.0,
+                    step=100.0,
+                    key="ml_catalog_shipping"
+                )
+
+                other = st.number_input(
+                    "Otros costos por producto ($)",
+                    min_value=0.0,
+                    value=0.0,
+                    step=100.0,
+                    key="ml_catalog_other"
+                )
+
+            with col3:
+
+                ad_spend_pct = st.number_input(
+                    "Publicidad estimada (%)",
+                    min_value=0.0,
+                    max_value=99.0,
+                    value=0.0,
+                    step=0.5,
+                    key="ml_catalog_ads"
+                )
+
+                target_margin = st.number_input(
+                    "Margen objetivo (%)",
+                    min_value=0.0,
+                    max_value=99.0,
+                    value=20.0,
+                    step=1.0,
+                    key="ml_catalog_margin"
+                )
+
+            st.caption(
+                "La publicidad es una estimación porcentual. "
+                "Todavía no representa datos reales de campañas de Mercado Ads."
+            )
+
+            if st.button(
+                "Analizar catálogo",
+                type="primary",
+                use_container_width=True,
+                key="analyze_ml_catalog"
+            ):
+
+                if missing_costs:
+
+                    st.error(
+                        "Completá todos los costos de compra antes de analizar."
+                    )
+
+                else:
 
                     try:
+
                         result_df = analyze_catalog(
-                            df=df,
-                            product_col=product_col,
-                            price_col=price_col,
-                            cost_col=cost_col,
+                            df=edited_df,
+                            product_col="Producto",
+                            price_col="Precio",
+                            cost_col="Costo",
                             commission_pct=commission_pct,
                             tax_pct=tax_pct,
                             shipping_cost=shipping,
@@ -457,104 +491,97 @@ with tab_catalog:
                             target_margin_pct=target_margin
                         )
 
-                        summary = catalog_summary(result_df)
-
                         st.session_state["catalog_result"] = result_df
-                        st.session_state["catalog_summary"] = summary
+                        st.session_state["catalog_summary"] = catalog_summary(
+                            result_df
+                        )
 
-                    except (ValueError, TypeError, KeyError) as error:
+                    except (
+                        ValueError,
+                        TypeError,
+                        KeyError
+                    ) as error:
+
                         st.error(
                             f"No se pudo analizar el catálogo: {error}"
                         )
 
-                if "catalog_result" in st.session_state:
+            if "catalog_result" in st.session_state:
 
-                    result_df = st.session_state["catalog_result"]
-                    summary = st.session_state["catalog_summary"]
+                result_df = st.session_state["catalog_result"]
+                summary = st.session_state["catalog_summary"]
 
-                    st.divider()
-                    st.header("Resultados del catálogo")
+                st.divider()
+                st.header("Resultados del catálogo")
 
-                    m1, m2, m3, m4 = st.columns(4)
+                m1, m2, m3, m4 = st.columns(4)
 
-                    m1.metric(
-                        "Productos analizados",
-                        summary["productos"]
-                    )
+                m1.metric(
+                    "Publicaciones analizadas",
+                    summary["productos"]
+                )
 
-                    m2.metric(
-                        "Suma de ganancias por unidad",
-                        format_money(summary["ganancia_total"])
-                    )
+                m2.metric(
+                    "Ganancia por una unidad de cada publicación",
+                    format_money(summary["ganancia_total"])
+                )
 
-                    m3.metric(
-                        "Margen promedio",
-                        f'{summary["margen_promedio"]:.2f}%'
-                    )
+                m3.metric(
+                    "Margen promedio",
+                    f'{summary["margen_promedio"]:.2f}%'
+                )
 
-                    m4.metric(
-                        "Productos con pérdidas",
-                        summary["perdida"]
-                    )
+                m4.metric(
+                    "Publicaciones con pérdidas",
+                    summary["perdida"]
+                )
 
-                    st.caption(
-                        "La suma de ganancias supone una unidad de cada producto; "
-                        "no representa ventas reales ni cantidades vendidas."
-                    )
+                st.caption(
+                    "La ganancia supone una unidad de cada publicación. "
+                    "No representa ventas reales ni multiplica por el stock."
+                )
 
-                    st.subheader("Diagnóstico de productos")
+                d1, d2, d3 = st.columns(3)
 
-                    d1, d2, d3 = st.columns(3)
+                d1.metric("Rentables", summary["rentables"])
+                d2.metric("Para revisar", summary["revisar"])
+                d3.metric("Con pérdidas", summary["perdida"])
 
-                    d1.metric("Rentables", summary["rentables"])
-                    d2.metric("Para revisar", summary["revisar"])
-                    d3.metric("Con pérdidas", summary["perdida"])
+                st.subheader("Diagnóstico por publicación")
 
-                    st.divider()
-                    st.subheader("Detalle por producto")
-
-                    st.dataframe(
-                        result_df,
-                        hide_index=True,
-                        use_container_width=True,
-                        column_config={
-                            "Margen (%)": st.column_config.NumberColumn(
-                                format="%.2f%%"
-                            ),
-                            "Ganancia neta": st.column_config.NumberColumn(
-                                format="$ %.2f"
-                            ),
-                            "Precio sugerido": st.column_config.NumberColumn(
-                                format="$ %.2f"
-                            )
-                        }
-                    )
-
-                    st.divider()
-                    st.subheader("Descargar informe")
-
-                    report = excel_report(result_df)
-
-                    st.download_button(
-                        label="📥 Descargar informe Excel",
-                        data=report,
-                        file_name="margen_claro_analisis.xlsx",
-                        mime=(
-                            "application/vnd.openxmlformats-officedocument."
-                            "spreadsheetml.sheet"
+                st.dataframe(
+                    result_df,
+                    hide_index=True,
+                    use_container_width=True,
+                    column_config={
+                        "Margen (%)": st.column_config.NumberColumn(
+                            format="%.2f%%"
                         ),
-                        use_container_width=True
-                    )
+                        "Ganancia neta": st.column_config.NumberColumn(
+                            format="$ %.2f"
+                        ),
+                        "Precio sugerido": st.column_config.NumberColumn(
+                            format="$ %.2f"
+                        ),
+                    }
+                )
+
+                report = excel_report(result_df)
+
+                st.download_button(
+                    "📥 Descargar análisis en Excel",
+                    data=report,
+                    file_name="margen_claro_analisis_mercado_libre.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True
+                )
 
         except Exception as error:
+
             st.error(
-                f"No se pudo leer el archivo. Verificá el formato: {error}"
+                f"No se pudo leer el archivo: {error}"
             )
 
-
-# --------------------------------------------------
-# PIE DE PÁGINA
-# --------------------------------------------------
 
 st.divider()
 
